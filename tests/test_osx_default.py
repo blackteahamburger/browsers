@@ -7,8 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from browsers import osx
-from browsers.osx import get_default
+from browsers import get_default, osx
 
 
 @pytest.fixture

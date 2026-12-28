@@ -5,8 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from browsers import Browser, get, linux
-from browsers.linux import get_default
+from browsers import Browser, get, get_default, linux
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="linux-only")
 

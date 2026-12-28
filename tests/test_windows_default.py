@@ -10,8 +10,7 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-from browsers import Browser, windows
-from browsers.windows import get_default
+from browsers import Browser, get_default, windows
 
 
 @pytest.fixture

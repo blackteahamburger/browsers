@@ -3,28 +3,29 @@ import logging
 import subprocess
 import sys
 from collections.abc import Iterator, Sequence
+from typing import Protocol
 
 from . import linux, osx, windows
 from .common import Browser
 
-__all__ = ["Browser", "browsers", "get", "launch"]
+__all__ = ["Browser", "browsers", "get", "get_default", "launch"]
+
+
+class _BrowserBackend(Protocol):
+    def browsers(self) -> Iterator[Browser]: ...
+    def get_default(self) -> Browser | None: ...
+
+
+_PLATFORMS: dict[str, _BrowserBackend] = {"linux": linux, "win32": windows, "darwin": osx}
 
 logger = logging.getLogger(__name__)
 
 
 def browsers() -> Iterator[Browser]:
-    """
-    Iterates over installed browsers.
-
-    :return: Iterator of Tuple of browser key and browser information.
-    """
-    if sys.platform == "linux":
-        yield from linux.browsers()
-    elif sys.platform == "win32":
-        yield from windows.browsers()
-    elif sys.platform == "darwin":
-        yield from osx.browsers()
-    else:  # pragma: no cover
+    """Iterate over installed browsers."""
+    if platform := _PLATFORMS.get(sys.platform):
+        yield from platform.browsers()
+    else:
         logger.info(
             "'%s' is currently not supported. Please open an issue or a PR at '%s'",
             sys.platform,
@@ -37,13 +38,20 @@ def get(browser: str, version: str = "*") -> Browser | None:
     Returns the information for the provided browser key.
 
     :param browser: Any of "chrome", "chrome-canary", "firefox", "firefox-developer", "firefox-nightly", "opera", ...
-                    see LINUX_DESKTOP_ENTRY_LIST, OSX_BROWSER_BUNDLE_LIST and WINDOWS_REGISTRY_BROWSER_NAMES for values
+                    see LINUX_DESKTOP_BROWSER_NAMES, OSX_BROWSER_BUNDLE_LIST and WINDOWS_REGISTRY_BROWSER_NAMES.
     :param version: Version string (supports wildcard, e.g. 100.*)
-    :return: Dictionary containing "path", "display_name" and "version".
+    :return: The first matching Browser, or None if no installed browser matches.
     """
     for b in browsers():
         if b["browser_type"] == browser and fnmatch.fnmatch(b["version"], version):
             return b
+    return None
+
+
+def get_default() -> Browser | None:
+    """Return the current user's default web browser, or None if it cannot be identified."""
+    if platform := _PLATFORMS.get(sys.platform):
+        return platform.get_default()
     return None
 
 
