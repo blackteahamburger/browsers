@@ -1,8 +1,6 @@
 import os
-import subprocess
 import sys
 import unittest.mock
-from typing import Any
 from unittest.mock import ANY
 
 import pytest
@@ -139,16 +137,24 @@ def test_browsers(browser: str, details: dict) -> None:
     assert browser in available_browsers
 
 
-@pytest.mark.parametrize("naive", [False, True], ids=["non-naive", "naive"])
+@pytest.mark.parametrize("naive", [False, True] if sys.platform == "darwin" else [False])
 @pytest.mark.usefixtures("system_browser_dirs")
 @installed_browsers
 def test_get(naive: bool, browser: str, details: dict) -> None:
     require_browser(details["path"])
-    # if naive, mock subprocess.getoutput else just wrap it
-    kwargs: dict[str, Any] = {"return_value": ""} if naive else ({"wraps": subprocess.getoutput})
-
-    with unittest.mock.patch("subprocess.getoutput", **kwargs):
-        assert browsers.get(browser) == details
+    # Exercise macOS discovery both with and without Spotlight results.
+    if naive:
+        with unittest.mock.patch("subprocess.check_output", return_value=b""):
+            result = browsers.get(browser)
+    else:
+        result = browsers.get(browser)
+    assert result is not None
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        assert result["version"]
+    if browser == "safari":
+        assert os.path.samefile(result["path"], details["path"])
+        details = {**details, "path": result["path"]}
+    assert result == details
 
 
 def test_get_by_version() -> None:

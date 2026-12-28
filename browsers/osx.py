@@ -4,6 +4,8 @@ import plistlib
 import subprocess
 import sys
 from collections.abc import Iterator
+from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 from .common import Browser
 
@@ -26,6 +28,7 @@ OSX_BROWSER_BUNDLE_LIST = (
     ("firefox-developer", "org.mozilla.firefoxdeveloperedition", "CFBundleShortVersionString"),
     ("firefox-nightly", "org.mozilla.nightly", "CFBundleShortVersionString"),
     ("floorp", "org.mozilla.floorp", "CFBundleShortVersionString"),
+    ("librewolf", "net.librewolf.librewolf", "CFBundleShortVersionString"),
     ("librewolf", "org.mozilla.librewolf", "CFBundleShortVersionString"),
     ("midori", "org.mozilla.midori", "CFBundleShortVersionString"),
     ("msedge", "com.microsoft.edgemac", "CFBundleShortVersionString"),
@@ -48,61 +51,116 @@ OSX_BROWSER_BUNDLE_LIST = (
 )
 
 OSX_BROWSER_BUNDLE_DICT = {item[1]: item for item in OSX_BROWSER_BUNDLE_LIST}
+_BROWSERS_BY_ID = {bundle_id.casefold(): (browser, version) for browser, bundle_id, version in OSX_BROWSER_BUNDLE_LIST}
 
 
-def browsers() -> Iterator[Browser]:  # type: ignore[return]
-    if sys.platform == "darwin":
-        found_browser_plists = set()
+def _app_directories() -> Iterator[str]:
+    # mdfind uses a trailing c for case-insensitive string comparisons.
+    query = " || ".join(f'kMDItemCFBundleIdentifier == "{bundle_id}"c' for bundle_id in OSX_BROWSER_BUNDLE_DICT)
+    try:
+        paths = subprocess.check_output(["/usr/bin/mdfind", "-0", query], stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    else:
+        for path in paths.split(b"\0"):
+            if path:
+                yield os.fsdecode(path)
 
-        for browser, bundle_id, version_string in OSX_BROWSER_BUNDLE_LIST:
-            app_dirs = subprocess.getoutput(f'mdfind "kMDItemCFBundleIdentifier == {bundle_id}"').splitlines()
-            for app_dir in app_dirs:
-                plist_path = os.path.join(app_dir, "Contents/Info.plist")
-                if plist_path in found_browser_plists:
-                    continue
-
-                found_browser_plists.add(plist_path)
-
-                try:
-                    with open(plist_path, "rb") as f:
-                        plist = plistlib.load(f)
-                        yield _get_browser_info(app_dir, browser, plist, version_string)
-                except (OSError, plistlib.InvalidFileException):
-                    continue
-
-        # Naively iterate /Applications folder in case the above check fails
-        for plist_path in glob.glob("/Applications/*.app/Contents/Info.plist"):
-            if plist_path in found_browser_plists:
-                continue
-
-            try:
-                with open(plist_path, "rb") as f:
-                    plist = plistlib.load(f)
-                    bundle_id = plist.get("CFBundleIdentifier")
-                    if bundle_id not in OSX_BROWSER_BUNDLE_DICT:
-                        continue
-
-                    found_browser_plists.add(plist_path)
-                    browser, _, version_string = OSX_BROWSER_BUNDLE_DICT[bundle_id]
-                    app_dir = os.path.dirname(os.path.dirname(plist_path))
-
-                    yield _get_browser_info(app_dir, browser, plist, version_string)
-            except (OSError, plistlib.InvalidFileException):
-                continue
+    # Also check unindexed apps in /Applications.
+    for plist_path in glob.glob("/Applications/*.app/Contents/Info.plist"):
+        yield os.path.dirname(os.path.dirname(plist_path))
 
 
-def _get_browser_info(app_dir: str, browser: str, plist: dict, version_string: str) -> Browser:
-    executable_name = plist["CFBundleExecutable"]
-    executable = os.path.join(app_dir, "Contents/MacOS", executable_name)
+def browsers() -> Iterator[Browser]:
+    if sys.platform != "darwin":
+        return
+    found_apps = set()
+    for app_dir in _app_directories():
+        # Spotlight may find Safari in its cryptex as well as through /Applications.
+        try:
+            stat = os.stat(app_dir)
+        except OSError:
+            continue
+        identity = stat.st_dev, stat.st_ino
+        if identity not in found_apps and (browser := _browser_from_app(app_dir)):
+            found_apps.add(identity)
+            yield browser
+
+
+def get_default() -> Browser | None:
+    """Ask NSWorkspace for the app bundle that handles web links."""
+    script = """
+        ObjC.import("AppKit")
+        function run(argv) {
+            const url = $.NSURL.URLWithString(argv[0])
+            const app = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL(url)
+            return app.isNil() ? "" : app.path.js
+        }
+    """
+    try:
+        for scheme in ("https:", "http:"):
+            app_dir = subprocess.check_output(
+                ["/usr/bin/osascript", "-l", "JavaScript", "-e", script, scheme],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=5,
+            ).rstrip("\n")
+            if app_dir:
+                return _browser_from_app(app_dir)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+    return None
+
+
+def _browser_from_app(app_dir: str) -> Browser | None:
+    if not os.path.isabs(app_dir):
+        return None
+
+    plist_path = os.path.join(app_dir, "Contents/Info.plist")
+    if not os.path.isfile(plist_path):
+        return None
+
+    try:
+        with open(plist_path, "rb") as f:
+            plist = plistlib.load(f)
+    except (OSError, ValueError, ExpatError, LookupError, AttributeError, TypeError, OverflowError, RecursionError):
+        # plistlib can also raise IndexError for misplaced keys and AttributeError for malformed dates.
+        return None
+
+    if not isinstance(plist, dict):
+        return None
+    bundle_id = plist.get("CFBundleIdentifier")
+    if not isinstance(bundle_id, str) or not (info := _BROWSERS_BY_ID.get(bundle_id.casefold())):
+        return None
+    browser, version_string = info
+    return _get_browser_info(app_dir, browser, plist, version_string)
+
+
+def _get_browser_info(app_dir: str, browser: str, plist: dict, version_string: str) -> Browser | None:
+    executable_name = plist.get("CFBundleExecutable")
+    if not isinstance(executable_name, str) or not executable_name or Path(executable_name).name != executable_name:
+        return None
+
     display_name = plist.get("CFBundleDisplayName") or plist.get("CFBundleName", browser)
     version = plist.get(version_string, "")
+    if not isinstance(display_name, str) or not isinstance(version, str):
+        return None
 
-    if browser.startswith("brave"):  # pragma: no cover
-        version = _reverse_brave_version(version)
+    app = Path(app_dir)
+    executable = app / "Contents" / "MacOS" / executable_name
+    try:
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            return None
+        if not executable.resolve(strict=True).is_relative_to(app.resolve(strict=True)):
+            return None
+        if browser.startswith("brave") and version:
+            version = _reverse_brave_version(version)
+    except (OSError, ValueError, RuntimeError):
+        return None
 
     return Browser(
         browser_type=browser,
-        path=executable if not browser.startswith("safari") else app_dir,
+        path=app_dir if browser.startswith("safari") else str(executable),
         display_name=display_name,
         version=version,
     )
