@@ -6,11 +6,10 @@ import pytest
 
 import browsers
 
-"""
-These tests are based on what browsers exists in Github Actions virtual environments.
-"""
+from . import require_browser
 
 
+@pytest.mark.usefixtures("system_browser_dirs")
 @pytest.mark.parametrize(
     "chrome_path",
     (
@@ -33,6 +32,7 @@ These tests are based on what browsers exists in Github Actions virtual environm
 )
 @mock.patch.object(browsers, "_launch")
 def test_launch(mock_launch: mock.MagicMock, chrome_path: str) -> None:
+    require_browser(chrome_path)
     browsers.launch("chrome", url="https://github.com/roniemartinez/browsers")
     mock_launch.assert_called_with("chrome", chrome_path, [], "https://github.com/roniemartinez/browsers")
 
@@ -90,3 +90,12 @@ def test_firefox_command_construction(
 ) -> None:
     browsers._launch("firefox", "/usr/bin/firefox", args, url)
     mock_popen.assert_called_once_with(expected_command)
+
+
+def test_launch_specific_version() -> None:
+    firefox = browsers.Browser(browser_type="firefox", display_name="Firefox", path="/new/firefox", version="130.2")
+    with mock.patch.object(browsers, "browsers", return_value=[firefox]), mock.patch.object(browsers, "_launch") as run:
+        assert browsers.launch("firefox", "128.*") is None
+        run.assert_not_called()
+        assert browsers.launch("firefox", "130.*", args=["-private"]) is run.return_value
+        run.assert_called_once_with("firefox", "/new/firefox", ["-private"], None)

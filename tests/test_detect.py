@@ -9,42 +9,10 @@ import pytest
 
 import browsers
 
-"""
-These tests are based on what browsers exists in Github Actions virtual environments.
-"""
+from . import require_browser
 
-
-@pytest.mark.parametrize(
-    "browser",
-    (
-        pytest.param("chrome", id="chrome"),
-        pytest.param(
-            "chrome-test",
-            id="chrome-test",
-            marks=pytest.mark.skipif(
-                sys.platform != "darwin" or os.getenv("GITHUB_ACTIONS") != "true", reason="github-actions-only"
-            ),
-        ),
-        pytest.param("firefox", id="firefox"),
-        pytest.param("safari", id="safari", marks=pytest.mark.skipif(sys.platform != "darwin", reason="osx-only")),
-        pytest.param(
-            "msedge", id="msedge", marks=pytest.mark.skipif(sys.platform == "linux", reason="osx-and-windows-only")
-        ),
-    ),
-)
-def test_browsers(browser: str) -> None:
-    available_browsers = [b["browser_type"] for b in browsers.browsers()]
-    assert browser in available_browsers
-
-
-@pytest.mark.parametrize(
-    "naive",
-    (
-        pytest.param(False, id="non-naive"),
-        pytest.param(True, id="naive"),
-    ),
-)
-@pytest.mark.parametrize(
+# These paths and names match the browsers installed on GitHub Actions runners.
+installed_browsers = pytest.mark.parametrize(
     ("browser", "details"),
     (
         pytest.param(
@@ -161,9 +129,34 @@ def test_browsers(browser: str) -> None:
         ),
     ),
 )
+
+
+@pytest.mark.usefixtures("system_browser_dirs")
+@installed_browsers
+def test_browsers(browser: str, details: dict) -> None:
+    require_browser(details["path"])
+    available_browsers = [b["browser_type"] for b in browsers.browsers()]
+    assert browser in available_browsers
+
+
+@pytest.mark.parametrize("naive", [False, True], ids=["non-naive", "naive"])
+@pytest.mark.usefixtures("system_browser_dirs")
+@installed_browsers
 def test_get(naive: bool, browser: str, details: dict) -> None:
+    require_browser(details["path"])
     # if naive, mock subprocess.getoutput else just wrap it
     kwargs: dict[str, Any] = {"return_value": ""} if naive else ({"wraps": subprocess.getoutput})
 
     with unittest.mock.patch("subprocess.getoutput", **kwargs):
         assert browsers.get(browser) == details
+
+
+def test_get_by_version() -> None:
+    older = browsers.Browser(browser_type="firefox", display_name="Firefox", path="/old/firefox", version="128.1")
+    newer = browsers.Browser(browser_type="firefox", display_name="Firefox", path="/new/firefox", version="130.2")
+    with unittest.mock.patch.object(browsers, "browsers", return_value=[older, newer]):
+        assert browsers.get("firefox") == older
+        assert browsers.get("firefox", "130.2") == newer
+        assert browsers.get("firefox", "130.*") == newer
+        assert browsers.get("firefox", "130") is None
+        assert browsers.get("chrome", "130.*") is None
