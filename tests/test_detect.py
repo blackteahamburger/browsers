@@ -6,7 +6,7 @@ from unittest.mock import ANY
 import pytest
 
 import browsers
-from browsers.common import get_engine
+from browsers.common import _get_engine
 
 from . import require_browser
 
@@ -182,7 +182,7 @@ def test_get(naive: bool, browser: str, details: dict) -> None:
     ],
 )
 def test_browser_engine(browser: str, engine: browsers.BrowserEngine) -> None:
-    assert get_engine(browser) == engine
+    assert _get_engine(browser) == engine
 
 
 def test_get_by_version() -> None:

@@ -11,7 +11,7 @@ class Browser(TypedDict):
     engine: BrowserEngine
 
 
-def get_engine(browser_type: str) -> BrowserEngine:
+def _get_engine(browser_type: str) -> BrowserEngine:
     """Classify a registered browser key without starting the browser."""
     # Release channels such as chrome-beta and firefox-nightly share an engine.
     family = browser_type.partition("-")[0]

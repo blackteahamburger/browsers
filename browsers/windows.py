@@ -8,7 +8,7 @@ from ctypes import wintypes
 from itertools import count
 from pathlib import PureWindowsPath
 
-from .common import Browser, get_engine
+from .common import Browser, _get_engine
 
 ASSOCF_INIT_IGNOREUNKNOWN = 0x0400
 ASSOCF_IS_PROTOCOL = 0x1000
@@ -123,7 +123,7 @@ def _browser_info(path: str, display_name: str) -> Browser:
         path=path,
         display_name=display_name,
         version=version,
-        engine=get_engine(browser_type),
+        engine=_get_engine(browser_type),
     )
 
 
