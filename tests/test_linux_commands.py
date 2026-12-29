@@ -42,7 +42,9 @@ def test_duplicate_commands_are_probed_once_per_scan(desktop: Path, tmp_path: Pa
         assert all(b["version"] == "1.0" for b in records)
         assert version.call_count == 3
         version.return_value = "2.0"
-        assert get_default() == Browser(browser_type="firefox", display_name="Firefox", path="/bin/echo", version="2.0")
+        assert get_default() == Browser(
+            browser_type="firefox", engine="gecko", display_name="Firefox", path="/bin/echo", version="2.0"
+        )
 
 
 def test_failed_version_probe(desktop: Path, tmp_path: Path) -> None:
@@ -50,7 +52,9 @@ def test_failed_version_probe(desktop: Path, tmp_path: Path) -> None:
     binary.write_text("#!/bin/sh\necho 'Missing libx.so.2'\nexit 1\n", encoding="utf-8")
     binary.chmod(0o755)
     write_command(desktop, "./browser")
-    assert get_default() == Browser(browser_type="firefox", display_name="Firefox", path=str(binary), version="")
+    assert get_default() == Browser(
+        browser_type="firefox", engine="gecko", display_name="Firefox", path=str(binary), version=""
+    )
 
 
 @pytest.mark.parametrize(
@@ -93,7 +97,7 @@ fi
     binary.chmod(0o755)
     record = tmp_path / "args"
     write_command(desktop, f'env {options} "PROFILE=two words" "PATH={target}" "RECORD={record}" review-browser')
-    expected = Browser(browser_type="firefox", display_name="Firefox", path=str(binary), version="2.0")
+    expected = Browser(browser_type="firefox", engine="gecko", display_name="Firefox", path=str(binary), version="2.0")
     assert get_default() == get("firefox", "2.*") == expected
     process = launch("firefox", version="2.*", args=["--private-window"], url="https://example.org")
     assert process is not None
@@ -221,7 +225,9 @@ def test_tryexec_is_an_installation_check(desktop: Path, tmp_path: Path, prefix:
         run.assert_not_called()
 
     check.symlink_to("/bin/false")
-    assert get_default() == Browser(browser_type="firefox", path=str(binary), display_name="Firefox", version="4.0")
+    assert get_default() == Browser(
+        browser_type="firefox", engine="gecko", path=str(binary), display_name="Firefox", version="4.0"
+    )
     binary.unlink()
     assert get_default() is None
 
@@ -311,7 +317,7 @@ fi
     write_command(desktop, command)
     with desktop.open("a", encoding="utf-8") as f:
         f.write(f"Path={base}\n")
-    expected = Browser(browser_type="firefox", path=str(target), display_name="Firefox", version="8.0")
+    expected = Browser(browser_type="firefox", engine="gecko", path=str(target), display_name="Firefox", version="8.0")
     assert get_default() == get("firefox", "8.*") == expected
     process = launch("firefox", args=["--private"])
     assert process is not None and process.wait(timeout=5) == 0

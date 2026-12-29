@@ -94,7 +94,9 @@ def test_firefox_command_construction(
 
 
 def test_launch_specific_version() -> None:
-    firefox = browsers.Browser(browser_type="firefox", display_name="Firefox", path="/new/firefox", version="130.2")
+    firefox = browsers.Browser(
+        browser_type="firefox", engine="gecko", display_name="Firefox", path="/new/firefox", version="130.2"
+    )
     command = browsers.linux._BrowserCommand(firefox, ("env", "-i", "firefox"), "/new")
     with (
         mock.patch.object(browsers, "sys", platform="linux"),
@@ -109,7 +111,9 @@ def test_launch_specific_version() -> None:
 
 @pytest.mark.parametrize("browser", ["safari", "safari-technology-preview"])
 def test_launch_safari(browser: str) -> None:
-    info = browsers.Browser(browser_type=browser, display_name="Safari", path="/Safari.app", version="20")
+    info = browsers.Browser(
+        browser_type=browser, engine="webkit", display_name="Safari", path="/Safari.app", version="20"
+    )
     with (
         mock.patch.object(browsers, "sys", platform="darwin"),
         mock.patch.object(browsers.osx, "browsers", return_value=[info]),
@@ -122,7 +126,9 @@ def test_launch_safari(browser: str) -> None:
 
 
 def test_launch_chromium_arguments() -> None:
-    info = browsers.Browser(browser_type="chrome", display_name="Chrome", path="chrome.exe", version="100")
+    info = browsers.Browser(
+        browser_type="chrome", engine="chromium", display_name="Chrome", path="chrome.exe", version="100"
+    )
     args = ["--incognito"]
     with (
         mock.patch.object(browsers, "sys", platform="win32"),

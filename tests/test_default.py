@@ -8,8 +8,12 @@ from browsers import Browser, get_default, linux, osx, windows
 
 @pytest.mark.parametrize("platform,backend", [("linux", linux), ("darwin", osx), ("win32", windows)])
 def test_get_default(platform: str, backend: browsers._BrowserBackend) -> None:
-    first = Browser(browser_type="chrome", path="/first/chrome", display_name="Google Chrome", version="126.0")
-    second = Browser(browser_type="chrome", path="/second/chrome", display_name="Google Chrome", version="128.0")
+    first = Browser(
+        browser_type="chrome", engine="chromium", path="/first/chrome", display_name="Google Chrome", version="126.0"
+    )
+    second = Browser(
+        browser_type="chrome", engine="chromium", path="/second/chrome", display_name="Google Chrome", version="128.0"
+    )
     with (
         patch.object(browsers, "sys", platform=platform),
         patch.object(backend, "get_default", side_effect=[second, first, None]),

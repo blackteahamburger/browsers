@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
-from .common import Browser
+from .common import Browser, get_engine
 
 OSX_BROWSER_BUNDLE_LIST = (
     # browser name, bundle ID, version string
@@ -163,6 +163,7 @@ def _get_browser_info(app_dir: str, browser: str, plist: dict, version_string: s
         path=app_dir if browser.startswith("safari") else str(executable),
         display_name=display_name,
         version=version,
+        engine=get_engine(browser),
     )
 
 

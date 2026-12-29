@@ -32,7 +32,9 @@ def test_default_desktop_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="Google Chrome 120.1\n")) as run,
     ):
         path = str(home / "browser chosen.desktop")
-        assert get_default() == Browser(browser_type="chrome", display_name="Google Chrome", path=path, version="120.1")
+        assert get_default() == Browser(
+            browser_type="chrome", engine="chromium", display_name="Google Chrome", path=path, version="120.1"
+        )
         assert query.call_args.args[0] == ["xdg-settings", "get", "default-web-browser"]
         run.assert_called_once_with([path, "--version"], cwd=None, capture_output=True, text=True, timeout=5)
 
@@ -82,7 +84,9 @@ def test_mime_fallback(tmp_path: Path, responses: list[object], scheme: str) -> 
         patch("subprocess.check_output", side_effect=responses) as query,
         patch("subprocess.run", side_effect=subprocess.TimeoutExpired("firefox", 5)),
     ):
-        expected = Browser(browser_type="firefox", path=sys.executable, display_name="Firefox", version="")
+        expected = Browser(
+            browser_type="firefox", engine="gecko", path=sys.executable, display_name="Firefox", version=""
+        )
         assert get_default() == expected
         assert get("firefox") == expected
         assert query.call_args.args[0] == ["xdg-mime", "query", "default", f"x-scheme-handler/{scheme}"]
@@ -170,7 +174,9 @@ def test_first_desktop_id_masks_lower_priority_copies(tmp_path: Path, hidden: bo
         patch("subprocess.check_output", return_value=desktop_id),
         patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="1.2")) as run,
     ):
-        expected = Browser(browser_type="firefox", path=sys.executable, display_name="Firefox", version="1.2")
+        expected = Browser(
+            browser_type="firefox", engine="gecko", path=sys.executable, display_name="Firefox", version="1.2"
+        )
         assert list(linux.browsers()) == ([] if hidden else [expected])
         assert get_default() == (None if hidden else expected)
         assert run.call_count == (0 if hidden else 2)

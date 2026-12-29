@@ -6,6 +6,7 @@ from unittest.mock import ANY
 import pytest
 
 import browsers
+from browsers.common import get_engine
 
 from . import require_browser
 
@@ -17,6 +18,7 @@ installed_browsers = pytest.mark.parametrize(
             "chrome",
             {
                 "browser_type": "chrome",
+                "engine": "chromium",
                 "display_name": "Google Chrome",
                 "path": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                 "version": ANY,
@@ -28,6 +30,7 @@ installed_browsers = pytest.mark.parametrize(
             "chrome-test",
             {
                 "browser_type": "chrome-test",
+                "engine": "chromium",
                 "display_name": "Google Chrome for Testing",
                 "path": "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
                 "version": ANY,
@@ -41,6 +44,7 @@ installed_browsers = pytest.mark.parametrize(
             "firefox",
             {
                 "browser_type": "firefox",
+                "engine": "gecko",
                 "display_name": "Firefox",
                 "path": "/Applications/Firefox.app/Contents/MacOS/firefox",
                 "version": ANY,
@@ -52,6 +56,7 @@ installed_browsers = pytest.mark.parametrize(
             "safari",
             {
                 "browser_type": "safari",
+                "engine": "webkit",
                 "display_name": "Safari",
                 "path": "/Applications/Safari.app",
                 "version": ANY,
@@ -63,6 +68,7 @@ installed_browsers = pytest.mark.parametrize(
             "msedge",
             {
                 "browser_type": "msedge",
+                "engine": "chromium",
                 "display_name": "Microsoft Edge",
                 "path": "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
                 "version": ANY,
@@ -74,6 +80,7 @@ installed_browsers = pytest.mark.parametrize(
             "chrome",
             {
                 "browser_type": "chrome",
+                "engine": "chromium",
                 "display_name": "Google Chrome",
                 "path": "/usr/bin/google-chrome-stable",
                 "version": ANY,
@@ -85,6 +92,7 @@ installed_browsers = pytest.mark.parametrize(
             "firefox",
             {
                 "browser_type": "firefox",
+                "engine": "gecko",
                 "display_name": "Firefox Web Browser",
                 "path": "/usr/bin/firefox",
                 "version": ANY,
@@ -96,6 +104,7 @@ installed_browsers = pytest.mark.parametrize(
             "chrome",
             {
                 "browser_type": "chrome",
+                "engine": "chromium",
                 "display_name": "Google Chrome",
                 "path": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
                 "version": ANY,
@@ -107,6 +116,7 @@ installed_browsers = pytest.mark.parametrize(
             "firefox",
             {
                 "browser_type": "firefox",
+                "engine": "gecko",
                 "display_name": "Mozilla Firefox",
                 "path": r"C:\Program Files\Mozilla Firefox\firefox.exe",
                 "version": ANY,
@@ -118,6 +128,7 @@ installed_browsers = pytest.mark.parametrize(
             "msedge",
             {
                 "browser_type": "msedge",
+                "engine": "chromium",
                 "display_name": "Microsoft Edge",
                 "path": r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
                 "version": ANY,
@@ -157,9 +168,30 @@ def test_get(naive: bool, browser: str, details: dict) -> None:
     assert result == details
 
 
+@pytest.mark.parametrize(
+    "browser,engine",
+    [
+        ("chrome-canary", "chromium"),
+        ("msedge-dev", "chromium"),
+        ("opera-gx", "chromium"),
+        ("ungoogled-chromium", "chromium"),
+        ("firefox-nightly", "gecko"),
+        ("safari-technology-preview", "webkit"),
+        ("pale-moon", "unknown"),
+        ("unknown", "unknown"),
+    ],
+)
+def test_browser_engine(browser: str, engine: browsers.BrowserEngine) -> None:
+    assert get_engine(browser) == engine
+
+
 def test_get_by_version() -> None:
-    older = browsers.Browser(browser_type="firefox", display_name="Firefox", path="/old/firefox", version="128.1")
-    newer = browsers.Browser(browser_type="firefox", display_name="Firefox", path="/new/firefox", version="130.2")
+    older = browsers.Browser(
+        browser_type="firefox", engine="gecko", display_name="Firefox", path="/old/firefox", version="128.1"
+    )
+    newer = browsers.Browser(
+        browser_type="firefox", engine="gecko", display_name="Firefox", path="/new/firefox", version="130.2"
+    )
     with unittest.mock.patch.object(browsers, "browsers", return_value=[older, newer]):
         assert browsers.get("firefox") == older
         assert browsers.get("firefox", "130.2") == newer

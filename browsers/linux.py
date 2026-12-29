@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
-from .common import Browser
+from .common import Browser, get_engine
 
 IGNORE_LIST = ("kfmclient",)
 
@@ -178,7 +178,13 @@ def _browser_from_desktop_file(desktop_file: str, *, selected: bool) -> _Browser
     if not command:
         return None
     executable, argv = command
-    browser = Browser(browser_type=browser_type, path=executable, display_name=display_name, version="")
+    browser = Browser(
+        browser_type=browser_type,
+        path=executable,
+        display_name=display_name,
+        version="",
+        engine=get_engine(browser_type),
+    )
     return _BrowserCommand(browser, argv, cwd)
 
 

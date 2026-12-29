@@ -37,7 +37,9 @@ def test_bad_desktop_entry_does_not_break_discovery(tmp_path: Path, data: bytes)
         patch.object(linux, "_get_version", return_value="128.0"),
     ):
         assert list(linux.browsers()) == [
-            Browser(browser_type="firefox", path=sys.executable, display_name="Firefox", version="128.0")
+            Browser(
+                browser_type="firefox", engine="gecko", path=sys.executable, display_name="Firefox", version="128.0"
+            )
         ]
 
 

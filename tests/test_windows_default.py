@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-from browsers import Browser, get_default, windows
+from browsers import Browser, BrowserEngine, get_default, windows
 
 
 @pytest.fixture
@@ -28,7 +28,9 @@ def association_query() -> Iterator[MagicMock]:
 )
 def test_windows_default(association_query: MagicMock, protocol: str, calls: list[tuple[str, int]]) -> None:
     path = r"C:\Program Files\用户\Firefox\firefox.exe"
-    expected = Browser(browser_type="firefox", path=path, display_name="Mozilla Firefox", version="125.0")
+    expected = Browser(
+        browser_type="firefox", engine="gecko", path=path, display_name="Mozilla Firefox", version="125.0"
+    )
     other = dict(expected, path=r"C:\Firefox\firefox.exe")
 
     def query(flags: int, kind: int, scheme: str, verb: str | None, output: Any, size: Any) -> int:
@@ -98,7 +100,11 @@ def test_windows_no_default(association_query: MagicMock) -> None:
 def test_windows_default_file_alias() -> None:
     path = r"C:\PROGRA~1\Firefox\firefox.exe"
     expected = Browser(
-        browser_type="firefox", display_name="Mozilla Firefox", path=r"C:\Program Files\Firefox\firefox.exe", version=""
+        browser_type="firefox",
+        engine="gecko",
+        display_name="Mozilla Firefox",
+        path=r"C:\Program Files\Firefox\firefox.exe",
+        version="",
     )
     other = dict(expected, path=r"C:\Test\firefox.exe")
     with (
@@ -111,7 +117,9 @@ def test_windows_default_file_alias() -> None:
 
 
 def test_windows_case_sensitive_directory() -> None:
-    expected = Browser(browser_type="firefox", display_name="Firefox", path=r"C:\Apps\browser.exe", version="125")
+    expected = Browser(
+        browser_type="firefox", engine="gecko", display_name="Firefox", path=r"C:\Apps\browser.exe", version="125"
+    )
     other = dict(expected, path=r"C:\Apps\Browser.exe", version="124")
     with (
         patch.object(windows, "_query_association", return_value=expected["path"]),
@@ -122,8 +130,10 @@ def test_windows_case_sensitive_directory() -> None:
         samefile.assert_called_once_with(expected["path"], other["path"])
 
 
-@pytest.mark.parametrize("name,browser_type", [("Firefox", "firefox"), ("Google Chrome", "chrome")])
-def test_windows_default_without_start_menu_entry(name: str, browser_type: str) -> None:
+@pytest.mark.parametrize(
+    "name,browser_type,engine", [("Firefox", "firefox", "gecko"), ("Google Chrome", "chrome", "chromium")]
+)
+def test_windows_default_without_start_menu_entry(name: str, browser_type: str, engine: BrowserEngine) -> None:
     path = r"C:\Portable\browser.exe"
     with (
         patch.object(windows, "_query_association", side_effect=[path, name]) as query,
@@ -131,7 +141,9 @@ def test_windows_default_without_start_menu_entry(name: str, browser_type: str) 
         patch("os.path.isfile", return_value=True),
         patch.object(windows, "_get_file_version", side_effect=OSError()),
     ):
-        assert windows.get_default() == Browser(browser_type=browser_type, display_name=name, path=path, version="")
+        assert windows.get_default() == Browser(
+            browser_type=browser_type, engine=engine, display_name=name, path=path, version=""
+        )
         assert query.call_args_list == [call("https", 2), call("https", 4)]
 
 
@@ -183,7 +195,7 @@ def test_default_matches_machine_registry(error: OSError, expand: bool) -> None:
         patch.object(windows, "_get_file_version", return_value="120.1"),
     ):
         assert windows.get_default() == Browser(
-            browser_type="msedge", display_name="Microsoft Edge", path=path, version="120.1"
+            browser_type="msedge", engine="chromium", display_name="Microsoft Edge", path=path, version="120.1"
         )
         key = r"Software\Clients\StartMenuInternet"
         assert registry.OpenKey.call_args_list[:2] == [
@@ -205,11 +217,12 @@ def test_registry_checks_each_hive_once() -> None:
     ]
 
 
-def test_registry_duplicate_and_relative_commands() -> None:
+@pytest.mark.parametrize("name,engine", [("Firefox", "gecko"), ("Custom Browser", "unknown")])
+def test_registry_duplicate_and_relative_commands(name: str, engine: str) -> None:
     path = r"C:\Apps\firefox.exe"
     registry = MagicMock(REG_SZ=1)
     registry.EnumKey.side_effect = ["Firefox", OSError(), "Firefox", "Relative", OSError()]
-    registry.QueryValue.return_value = "Firefox"
+    registry.QueryValue.return_value = name
     registry.QueryValueEx.side_effect = [(path, 1), (path, 1), ("firefox.exe", 1)]
     with (
         patch.object(windows, "sys", platform="win32"),
@@ -217,7 +230,7 @@ def test_registry_duplicate_and_relative_commands() -> None:
         patch("os.path.isfile", return_value=True),
         patch.object(windows, "_get_file_version", return_value="123.0") as version,
     ):
-        assert [b["path"] for b in windows.browsers()] == [path]
+        assert [(b["path"], b["engine"]) for b in windows.browsers()] == [(path, engine)]
         version.assert_called_once_with(path)
 
 

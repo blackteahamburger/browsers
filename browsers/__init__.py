@@ -6,9 +6,9 @@ from collections.abc import Iterator, Sequence
 from typing import Protocol
 
 from . import linux, osx, windows
-from .common import Browser
+from .common import Browser, BrowserEngine
 
-__all__ = ["Browser", "browsers", "get", "get_default", "launch"]
+__all__ = ["Browser", "BrowserEngine", "browsers", "get", "get_default", "launch"]
 
 
 class _BrowserBackend(Protocol):

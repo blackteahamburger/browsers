@@ -53,6 +53,7 @@ def test_indexed_and_unindexed_apps(tmp_path: Path) -> None:
     assert 'kMDItemCFBundleIdentifier == "org.mozilla.pale moon"c' in predicates
     assert osx.OSX_BROWSER_BUNDLE_DICT["com.google.Chrome"][0] == "chrome"
     assert [browser["browser_type"] for browser in results] == ["chrome", "safari"]
+    assert [browser["engine"] for browser in results] == ["chromium", "webkit"]
     assert Path(results[0]["path"]) == indexed.parent / "MacOS" / "Chrome"
     assert Path(results[1]["path"]) == unindexed.parents[1]
 

@@ -21,16 +21,19 @@ def app_dir(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("bundle_id", "browser_type", "version", "schemes"),
+    ("bundle_id", "browser_type", "engine", "version", "schemes"),
     [
-        ("com.google.chrome", "chrome", "120.0", ["https:"]),
-        ("com.apple.Safari", "safari", "120.0", ["https:", "http:"]),
-        ("com.brave.Browser", "brave", "1.75.181", ["https:"]),
-        ("net.librewolf.librewolf", "librewolf", "120.0", ["https:"]),
-        ("org.mozilla.librewolf", "librewolf", "120.0", ["https:"]),
+        ("com.google.chrome", "chrome", "chromium", "120.0", ["https:"]),
+        ("com.apple.Safari", "safari", "webkit", "120.0", ["https:", "http:"]),
+        ("com.brave.Browser", "brave", "chromium", "1.75.181", ["https:"]),
+        ("net.librewolf.librewolf", "librewolf", "gecko", "120.0", ["https:"]),
+        ("org.mozilla.librewolf", "librewolf", "gecko", "120.0", ["https:"]),
+        ("org.servo.Servo", "servo", "unknown", "120.0", ["https:"]),
     ],
 )
-def test_default_app(app_dir: Path, bundle_id: str, browser_type: str, version: str, schemes: list[str]) -> None:
+def test_default_app(
+    app_dir: Path, bundle_id: str, browser_type: str, engine: str, version: str, schemes: list[str]
+) -> None:
     contents = app_dir / "Contents"
     plist = {
         "CFBundleIdentifier": bundle_id,
@@ -47,6 +50,7 @@ def test_default_app(app_dir: Path, bundle_id: str, browser_type: str, version: 
     assert [call.args[0][-1] for call in query.call_args_list] == schemes
     assert result is not None
     assert result["browser_type"] == browser_type
+    assert result["engine"] == engine
     assert result["display_name"] == "Custom Browser"
     assert result["version"] == version
     assert Path(result["path"]) == (app_dir if browser_type == "safari" else contents / "MacOS" / "browser")
