@@ -37,6 +37,33 @@ def test_default_desktop_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         run.assert_called_once_with([path, "--version"], cwd=None, capture_output=True, text=True, timeout=5)
 
 
+def test_default_without_discovery_categories(tmp_path: Path) -> None:
+    entry = tmp_path / "browser.desktop"
+    entry.write_text(
+        "[Desktop Entry]\nType=Application\nName=Microsoft Edge\nMimeType=x-scheme-handler/https;\n"
+        f'Exec="{sys.executable}" %u\n',
+        encoding="utf-8",
+    )
+    with (
+        patch.object(linux, "_application_dirs", return_value=[str(tmp_path)]),
+        patch("subprocess.check_output", return_value=entry.name),
+    ):
+        result = get_default()
+        assert result and result["browser_type"] == "msedge" and result["path"] == sys.executable
+        assert list(linux.browsers()) == []
+
+
+def test_default_without_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HOME", raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    entry = tmp_path / "applications" / "browser.desktop"
+    entry.parent.mkdir()
+    entry.write_text("[Desktop Entry]\nName=Firefox\nCategories=WebBrowser;\nExec=/bin/true\n", encoding="utf-8")
+    with patch("pwd.getpwuid", side_effect=KeyError), patch("subprocess.check_output", return_value=entry.name):
+        result = get_default()
+        assert result and result["path"] == "/bin/true"
+
+
 @pytest.mark.parametrize(
     "responses,scheme",
     [

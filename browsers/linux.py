@@ -94,7 +94,7 @@ def commands(desktop_id: str | None = None) -> Iterator[_BrowserCommand]:
     for candidate, desktop_file in _desktop_files():
         if desktop_id is not None and candidate != desktop_id:
             continue
-        command = _browser_from_desktop_file(desktop_file)
+        command = _browser_from_desktop_file(desktop_file, selected=desktop_id is not None)
         if not command:
             continue
         # Different desktop IDs often launch the same installation.
@@ -138,7 +138,7 @@ def get_default() -> Browser | None:
     return command.browser if command else None
 
 
-def _browser_from_desktop_file(desktop_file: str) -> _BrowserCommand | None:
+def _browser_from_desktop_file(desktop_file: str, *, selected: bool) -> _BrowserCommand | None:
     config = configparser.ConfigParser(interpolation=None, strict=False)
     try:
         config.read(desktop_file, encoding="utf-8")
@@ -148,7 +148,11 @@ def _browser_from_desktop_file(desktop_file: str) -> _BrowserCommand | None:
         entry = config["Desktop Entry"]
         if entry.getboolean("Hidden", False) or entry.get("Type", "Application") != "Application":
             return None
-        if "WebBrowser" not in entry.get("Categories", "").split(";") and entry.get("GenericName") != "Web Browser":
+        if (
+            not selected
+            and "WebBrowser" not in entry.get("Categories", "").split(";")
+            and entry.get("GenericName") != "Web Browser"
+        ):
             return None
 
         display_name = entry.get("Name", "")
