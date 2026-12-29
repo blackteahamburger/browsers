@@ -1,4 +1,5 @@
 import configparser
+import getopt
 import os
 import re
 import shlex
@@ -90,20 +91,19 @@ class _BrowserCommand(NamedTuple):
 
 
 def commands(desktop_id: str | None = None) -> Iterator[_BrowserCommand]:
-    seen = set()
+    versions = {}
     for candidate, desktop_file in _desktop_files():
         if desktop_id is not None and candidate != desktop_id:
             continue
         command = _browser_from_desktop_file(desktop_file, selected=desktop_id is not None)
         if not command:
             continue
-        # Different desktop IDs often launch the same installation.
+        # Desktop entries can share a command but have different display names.
         browser, argv, cwd = command
         key = browser["browser_type"], argv, cwd
-        if key in seen:
-            continue
-        seen.add(key)
-        browser["version"] = _get_version(argv, cwd)
+        if key not in versions:
+            versions[key] = _get_version(argv, cwd)
+        browser["version"] = versions[key]
         yield command
 
 
@@ -171,8 +171,8 @@ def _browser_from_desktop_file(desktop_file: str, *, selected: bool) -> _Browser
         if cwd and not (os.path.isdir(cwd) and os.access(cwd, os.X_OK)):
             return None
         command = _get_executable(desktop_file, entry, cwd)
-    except (configparser.Error, ValueError):
-        # Ignore malformed desktop files and quoting errors.
+    except (configparser.Error, getopt.GetoptError, ValueError):
+        # Ignore malformed desktop files and unsupported env options.
         return None
 
     if not command:
@@ -217,15 +217,28 @@ def _get_executable(
 
 
 def _env_command(args: list[str], cwd: str | None) -> tuple[str, tuple[str, ...]] | None:
-    """Handle env [-i] [--] [-] [NAME=VALUE ...] PROGRAM."""
-    # Keep the env prefix for --version and launch. Only PATH affects program lookup.
-    search_path = None
-    i = 1
-    while i < len(args) and args[i] in ("-i", "--ignore-environment"):
-        search_path = os.defpath
-        i += 1
-    if i < len(args) and args[i] == "--":
-        i += 1
+    """Resolve the program while preserving the env prefix for version checks and launch."""
+    options, operands = getopt.getopt(args[1:], "iu:C:a:", ["ignore-environment", "unset=", "chdir=", "argv0="])
+    search_path = os.environ.get("PATH", os.defpath)
+    chdir = None
+    for option, value in options:
+        if option in ("-i", "--ignore-environment"):
+            search_path = os.defpath
+        elif option in ("-u", "--unset"):
+            if not value or "=" in value:
+                return None
+            if value == "PATH":
+                search_path = os.defpath
+        elif option in ("-C", "--chdir"):
+            chdir = value
+
+    # Adjust lookup only. env applies the last -C itself when running the command.
+    if chdir is not None:
+        cwd = os.path.join(cwd or "", chdir)
+        if not chdir or not os.path.isdir(cwd) or not os.access(cwd, os.X_OK):
+            return None
+
+    i = len(args) - len(operands)
     if i < len(args) and args[i] == "-":
         search_path = os.defpath
         i += 1
@@ -239,7 +252,15 @@ def _env_command(args: list[str], cwd: str | None) -> tuple[str, tuple[str, ...]
     if i == len(args) or args[i].startswith("-") or os.path.basename(args[i]) == "env":
         return None
     program = _find_executable(args[i], cwd, search_path)
-    return (program, tuple(args[: i + 1])) if program else None
+    if not program:
+        return None
+    # Pin the selected file so env cannot fall back to another browser in PATH.
+    if "=" not in program:
+        args[i] = program
+    elif os.sep not in args[i] and os.pathsep in search_path:
+        # env treats paths containing '=' as assignments. A bare name must be unambiguous.
+        return None
+    return program, tuple(args[: i + 1])
 
 
 def _find_executable(program: str, cwd: str | None = None, path: str | None = None) -> str | None:

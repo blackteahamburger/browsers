@@ -21,23 +21,26 @@ def desktop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return entry
 
 
-def write_command(entry: Path, command: str) -> None:
+def write_command(entry: Path, command: str, name: str = "Firefox") -> None:
     entry.write_text(
-        f"[Desktop Entry]\nName=Firefox\nCategories=WebBrowser;\nExec={command} %u\n",
+        f"[Desktop Entry]\nName={name}\nCategories=WebBrowser;\nExec={command} %u\n",
         encoding="utf-8",
     )
 
 
 def test_duplicate_commands_are_probed_once_per_scan(desktop: Path, tmp_path: Path) -> None:
     write_command(desktop, "env PROFILE=one /bin/echo")
-    write_command(desktop.with_name("alias.desktop"), "env PROFILE=one /bin/echo")
+    write_command(desktop.with_name("alias.desktop"), "env PROFILE=one /bin/echo", "Firefox Web Browser")
     write_command(desktop.with_name("other.desktop"), "env PROFILE=two /bin/echo")
     work = desktop.with_name("work.desktop")
     write_command(work, "env PROFILE=one /bin/echo")
     with work.open("a", encoding="utf-8") as f:
         f.write(f"Path={tmp_path}\n")
     with patch.object(linux, "_get_version", return_value="1.0") as version:
-        assert len(list(browsers())) == version.call_count == 3
+        records = list(browsers())
+        assert sorted(b["display_name"] for b in records) == ["Firefox"] * 3 + ["Firefox Web Browser"]
+        assert all(b["version"] == "1.0" for b in records)
+        assert version.call_count == 3
         version.return_value = "2.0"
         assert get_default() == Browser(browser_type="firefox", display_name="Firefox", path="/bin/echo", version="2.0")
 
@@ -50,12 +53,25 @@ def test_failed_version_probe(desktop: Path, tmp_path: Path) -> None:
     assert get_default() == Browser(browser_type="firefox", display_name="Firefox", path=str(binary), version="")
 
 
-@pytest.mark.parametrize("options", ["-i", "--ignore-environment", "-", "-i --", "-- -"])
+@pytest.mark.parametrize(
+    "options,kept",
+    [
+        ("-i", ""),
+        ("--ignore-environment", ""),
+        ("-", ""),
+        ("-i --", ""),
+        ("-- -", ""),
+        ("-iuPATH", ""),
+        ("-u REMOVE_ME", "parent"),
+        ("--unset=PATH --unset=REMOVE_ME --", "parent"),
+    ],
+)
 def test_env_for_discovery_and_launch(
-    desktop: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, options: str
+    desktop: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, options: str, kept: str
 ) -> None:
     # Two installs share a name. Only the selected one checks the environment and records its arguments.
     monkeypatch.setenv("REMOVE_ME", "parent")
+    monkeypatch.setenv("KEEP_ME", "parent")
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.defpath}")
     wrong = tmp_path / "review-browser"
     wrong.write_text("#!/bin/sh\necho 1.0\n", encoding="utf-8")
@@ -69,7 +85,7 @@ def test_env_for_discovery_and_launch(
 if [ "$1" = "--version" ]; then
     echo "Firefox 2.0"
 else
-    echo "$@" > "$RECORD"
+    echo "$KEEP_ME|$@" > "$RECORD"
 fi
 """,
         encoding="utf-8",
@@ -82,24 +98,48 @@ fi
     process = launch("firefox", version="2.*", args=["--private-window"], url="https://example.org")
     assert process is not None
     assert process.wait(timeout=5) == 0
-    assert record.read_text().strip() == "--private-window https://example.org"
+    assert record.read_text().strip() == f"{kept}|--private-window https://example.org"
     assert os.environ["REMOVE_ME"] == "parent"
 
 
+@pytest.mark.parametrize("options", [[], ["-a", "PATH"], ["--argv0=name=value"]])
 def test_env_lookup_uses_parent_path_without_a_helper(
-    desktop: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    desktop: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, options: list[str]
 ) -> None:
     program = tmp_path / "firefox "
     program.symlink_to(sys.executable)
     monkeypatch.setenv("PATH", str(tmp_path))
-    write_command(desktop, '/usr/bin/env BAMF_DESKTOP_FILE_HINT=%k "firefox " --flag')
+    # Check forwarding even on systems where env does not yet support -a.
+    write_command(desktop, f'/usr/bin/env {" ".join(options)} BAMF_DESKTOP_FILE_HINT=%k "firefox " --flag')
     with (
         patch("subprocess.Popen", side_effect=AssertionError),
         patch.object(linux, "_get_version", return_value="") as version,
     ):
         result = get_default()
         assert result is not None and result["path"] == str(program)
-        version.assert_called_once_with(("/usr/bin/env", f"BAMF_DESKTOP_FILE_HINT={desktop}", "firefox "), None)
+        version.assert_called_once_with(
+            ("/usr/bin/env", *options, f"BAMF_DESKTOP_FILE_HINT={desktop}", str(program)), None
+        )
+
+
+def test_env_does_not_fall_back_to_another_executable(desktop: Path, tmp_path: Path) -> None:
+    broken = tmp_path / "browser"
+    broken.write_text(f"#!{tmp_path}/missing-interpreter\n", encoding="utf-8")
+    broken.chmod(0o755)
+    (desktop.parent / "browser").symlink_to(sys.executable)
+    write_command(desktop, f'env "PATH={tmp_path}:{desktop.parent}" browser')
+    result = get_default()
+    assert result and result["path"] == str(broken) and result["version"] == ""
+    process = launch("firefox", args=["--version"])
+    assert process is not None and process.wait(timeout=5) != 0
+
+
+def test_env_rejects_ambiguous_path_with_equals(desktop: Path, tmp_path: Path) -> None:
+    directory = tmp_path / "bin=1"
+    directory.mkdir()
+    (directory / "browser").symlink_to(sys.executable)
+    write_command(desktop, "env PATH=bin=1:bin browser")
+    assert get_default() is None
 
 
 @pytest.mark.parametrize(
@@ -108,13 +148,15 @@ def test_env_lookup_uses_parent_path_without_a_helper(
         "/missing/browser --profile /bin/echo",
         "env -i missing-browser --profile /bin/echo",
         "env -i review-browser",
-        "env -u review-browser /bin/echo",
-        "env --unset=PATH /bin/echo",
-        "env -C . /bin/echo",
-        "env --chdir=. /bin/echo",
-        "env -a review-browser /bin/echo",
-        "env --argv0=review-browser /bin/echo",
-        "env -iuPATH /bin/echo",
+        "env --ignore-environment review-browser",
+        "env -u PATH review-browser",
+        "env --unset=PATH review-browser",
+        "env -iuPATH review-browser",
+        "env -u A=B /bin/echo",
+        "env --unset= /bin/echo",
+        "env -C missing /bin/echo",
+        "env --chdir= /bin/echo",
+        "env -a review-browser",
         "env --unsupported /bin/echo",
         "env --ignore-environment=yes /bin/echo",
         "env -S 'review-browser --flag' /bin/echo",
@@ -230,16 +272,23 @@ def test_symlink_parent_is_not_collapsed(desktop: Path, tmp_path: Path, prefix: 
 
 
 @pytest.mark.parametrize(
-    "command,subdir",
+    "command,subdir,cwd",
     [
-        ("./ff", "."),
-        ("env PATH=. ff", "."),
-        ("env -i PATH= ff", "."),
-        ("env PATH=. PATH=bin ff", "bin"),
-        ('env -i PATH="bin=1" ff', "bin=1"),
+        ("./ff", ".", "."),
+        ("ff", "bin", "."),
+        ("env ff", "bin", "."),
+        ("env PATH=. ff", ".", "."),
+        ("env -i PATH= ff", ".", "."),
+        ("env PATH=. PATH=bin ff", "bin", "."),
+        ('env -i PATH="bin=1" ff', "bin=1", "."),
+        ('env -C "other dir" ./ff', "other dir", "other dir"),
+        ('env --chdir="other dir" PATH=. ff', "other dir", "other dir"),
     ],
 )
-def test_desktop_path_for_version_and_launch(desktop: Path, tmp_path: Path, command: str, subdir: str) -> None:
+def test_desktop_path_for_version_and_launch(
+    desktop: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, subdir: str, cwd: str
+) -> None:
+    monkeypatch.setenv("PATH", f"bin{os.pathsep}{os.defpath}")
     base = tmp_path / "working directory:1"
     target = base / subdir / "ff"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -266,7 +315,7 @@ fi
     assert get_default() == get("firefox", "8.*") == expected
     process = launch("firefox", args=["--private"])
     assert process is not None and process.wait(timeout=5) == 0
-    assert (base / "launched").read_text().strip() == "--private"
+    assert (base / cwd / "launched").read_text().strip() == "--private"
     assert Path.cwd() == tmp_path
 
 
